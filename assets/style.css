@@ -13,7 +13,7 @@
 }
 
 /* Page width and rhythm */
-.block-container { padding-top: 2.2rem; padding-bottom: 4rem; max-width: 1180px; }
+.block-container { padding-top: 5rem; padding-bottom: 4rem; max-width: 1180px; }
 h1, h2, h3 { letter-spacing: -0.015em; }
 h1 { font-weight: 700; }
 h3 { font-weight: 600; font-size: 1.05rem; margin-top: 0.4rem; }
@@ -92,6 +92,6 @@ h3 { font-weight: 600; font-size: 1.05rem; margin-top: 0.4rem; }
 audio { width: 100%; height: 40px; }
 
 @media (max-width: 640px) {
-  .block-container { padding-left: .9rem; padding-right: .9rem; padding-top: 1.2rem; }
+  .block-container { padding-left: .9rem; padding-right: .9rem; padding-top: 4.5rem; }
   .aica-hero h1 { font-size: 1.5rem; }
 }
