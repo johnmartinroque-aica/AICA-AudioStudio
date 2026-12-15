@@ -1,0 +1,25 @@
+# CPU-only PyTorch wheels (much smaller than the CUDA builds)
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# UI (st.audio_input provides real in-browser recording, Streamlit >= 1.40)
+streamlit>=1.40,<2
+pyarrow>=17,<22     # pyarrow 22+ needs NumPy 2, but deepfilternet needs NumPy < 2
+plotly>=5.20
+pandas>=2.1
+
+# Core audio / DSP
+numpy>=1.26,<2.2
+scipy>=1.11
+soundfile>=0.12
+
+# Loudness (ITU-R BS.1770 / EBU R128)
+pyloudnorm>=0.1.1
+
+# AI speech enhancement (DeepFilterNet3; code + weights MIT/Apache-2.0)
+torch==2.5.1
+torchaudio==2.5.1
+deepfilternet==0.5.6
+packaging>=23,<24   # required by deepfilternet 0.5.6
+
+# Voice activity detection (MIT)
+silero-vad>=5.1

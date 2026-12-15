@@ -1,0 +1,24 @@
+[server]
+maxUploadSize = 200
+maxMessageSize = 400
+runOnSave = false
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "none"
+
+[logger]
+level = "warning"
+
+[theme]
+base = "light"
+primaryColor = "#4F46E5"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F7FB"
+textColor = "#0F172A"
+font = "sans serif"
+baseRadius = "0.6rem"

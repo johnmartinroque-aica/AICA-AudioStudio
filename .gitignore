@@ -1,0 +1,42 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Environment / secrets
+.env
+.env.*
+
+# Temporary and user audio (privacy: never commit uploads or outputs)
+temp/
+tmp/
+outputs/
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+!assets/**/*.wav
+
+# Downloaded model weights / caches
+models/
+.cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.qodo/
+.DS_Store
+Thumbs.db

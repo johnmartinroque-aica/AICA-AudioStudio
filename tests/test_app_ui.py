@@ -1,0 +1,118 @@
+"""Headless UI tests with Streamlit's AppTest (renders pages, clicks real buttons).
+
+Run:  python -m pytest tests/test_app_ui.py -q
+"""
+from __future__ import annotations
+
+import glob
+import os
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SAMPLES = sorted(glob.glob(os.path.join(ROOT, "sample audios", "S vs SH", "*.wav")))[:3]
+
+PAGE_SCRIPT = """
+import sys
+sys.path.insert(0, {root!r})
+from ui.common import inject_css
+from ui import {module} as page
+inject_css()
+page.render()
+"""
+
+
+def page_app(module: str) -> AppTest:
+    return AppTest.from_string(PAGE_SCRIPT.format(root=ROOT, module=module), default_timeout=300)
+
+
+def run(at: AppTest) -> AppTest:
+    at.run(timeout=300)
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def load_into(at: AppTest, store_key: str, paths: list[str]) -> None:
+    from ui.common import add_file
+
+    store = {}
+    for p in paths:
+        with open(p, "rb") as f:
+            ok, msg = add_file(store, f.read(), os.path.basename(p))
+            assert ok, msg
+    at.session_state[store_key] = store
+
+
+def button(at: AppTest, key: str = None, label_startswith: str = None):
+    for b in at.button:
+        if (key and b.key == key) or (label_startswith and str(b.label).startswith(label_startswith)):
+            return b
+    raise AssertionError(f"button {key or label_startswith} not found: "
+                         f"{[(b.key, b.label) for b in at.button]}")
+
+
+def test_full_app_renders():
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=300)
+    run(at)
+
+
+def test_pages_render_empty():
+    for m in ("cleaner_page", "normalizer_page", "about_page"):
+        run(page_app(m))
+
+
+@pytest.mark.skipif(not SAMPLES, reason="sample audios not present")
+def test_cleaner_end_to_end():
+    at = run(page_app("cleaner_page"))
+    load_into(at, "files_cleaner", SAMPLES)
+    run(at)
+    button(at, key="cl_run").click()
+    run(at)
+    res = at.session_state["cleaner_results"]
+    assert len(res) == len(SAMPLES)
+    assert all(r["error"] is None for r in res.values()), [r["error"] for r in res.values()]
+    # Strong preset + advanced mode + MP3 export, then reprocess without re-uploading
+    at.session_state["cl__mode"] = "Advanced"
+    run(at)
+    at.segmented_control(key="cl__preset").set_value("Strong")
+    at.session_state["clx_fmt"] = "MP3"
+    run(at)
+    assert at.session_state["cl_noise_reduction"] == 100
+    button(at, key="cl_run").click()
+    run(at)
+    res = at.session_state["cleaner_results"]
+    assert all(r["settings"]["noise_reduction"] == 100 for r in res.values())
+
+
+@pytest.mark.skipif(not SAMPLES, reason="sample audios not present")
+def test_normalizer_end_to_end():
+    at = run(page_app("normalizer_page"))
+    load_into(at, "files_normalizer", SAMPLES)
+    run(at)
+    button(at, label_startswith="Detect speech").click()
+    run(at)
+    assert len(at.session_state["nm_analysis"]) == len(SAMPLES)
+    at.segmented_control(key="nm__preset").set_value("Pronunciation Dataset")
+    run(at)
+    assert at.session_state["nm_target_lufs"] == -19.0
+    assert at.session_state["nmx_channels"] == "mono"
+    button(at, key="nm_run").click()
+    run(at)
+    res = at.session_state["nm_results"]
+    assert len(res) == len(SAMPLES)
+    for item in res.values():
+        assert item["error"] is None
+        r = item["r"]
+        assert abs(r.loud.lufs_after - (-19.0)) < 0.5
+        assert r.loud.tp_after <= -1.4
+        assert r.measured_lead_ms is not None and abs(r.measured_lead_ms - 300) <= 15
+    button(at, label_startswith="Prepare ZIP").click()
+    run(at)
+    assert "nm_zip" in at.session_state
+    import io
+    import zipfile
+
+    z = zipfile.ZipFile(io.BytesIO(at.session_state["nm_zip"][1]))
+    names = z.namelist()
+    assert len(names) == len(SAMPLES) and all(n.endswith("_normalized.wav") for n in names)
