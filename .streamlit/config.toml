@@ -1,6 +1,8 @@
 [server]
 maxUploadSize = 200
 maxMessageSize = 400
+# Raw recordings arrive from the browser as one message (5 min mono 24-bit ~= 58 MB).
+maxWidgetStateSize = 100
 runOnSave = false
 fileWatcherType = "none"
 

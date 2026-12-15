@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import time
 
+import numpy as np
 import streamlit as st
 
 from components.audio_player import play_original, play_processed
 from components.audio_recorder import record_audio
+from components.raw_recorder import clear_raw, record_raw
 from components.waveform import ACCENT, MUTED, normalize_for_display, waveform_figure
 from config import (CLEANER_PRESET_HELP, CLEANER_PRESETS, SAMPLE_RATE_CHOICES, CleanerSettings,
                     ExportSettings, noise_reduction_to_atten_db)
@@ -43,13 +45,54 @@ def _apply_preset():
         apply_values(P, CLEANER_PRESETS[name])
 
 
+def _raw_info(info: dict) -> None:
+    """What the raw recording really is, as reported by the browser."""
+    b = info.get("browser") or {}
+    kept = [n for k, n in (("noiseSuppression", "noise suppression"),
+                           ("echoCancellation", "echo cancellation"),
+                           ("autoGainControl", "automatic volume")) if b.get(k)]
+    items = [f"{info.get('sr', 0) / 1000:g} kHz", "24-bit WAV, uncompressed",
+             "stereo" if info.get("channels") == 2 else "mono",
+             fmt_duration(float(info.get("seconds") or 0))]
+    peak = float(info.get("peak") or 0)
+    items.append(f"peak {20 * np.log10(peak):.1f} dBFS" if peak > 0 else "silent")
+    items.append(("browser processing off", "ok") if not kept
+                 else (f"browser kept {', '.join(kept)} on", "warn"))
+    st.markdown(chips(items), unsafe_allow_html=True)
+    if info.get("clipped"):
+        st.warning("The recording clipped (it hit the maximum level), which distorts the voice. "
+                   "Move back from the microphone or lower its input volume, then record again.")
+    elif 0 < peak < 0.03:
+        st.info("The recording is very quiet. It will still work, but moving closer to the "
+                "microphone or raising its input volume gives a cleaner result.")
+
+
 def _input_section(store: dict) -> None:
     step(1, "Add audio")
     tab_up, tab_rec = st.tabs(["Upload files", "Record in browser"])
     with tab_up:
         ingest_uploader(store, "cl_uploader", "Drag and drop audio files", H["upload"])
     with tab_rec:
-        got = record_audio("cl_recorder")
+        st.session_state.setdefault("cl__rec_mode", "Raw")
+        st.session_state.setdefault("cl__rec_channels", "Mono")
+        m1, m2 = st.columns([2, 1.3])
+        with m1:
+            st.segmented_control("Recording mode", ["Raw", "Browser-processed"],
+                                 key="cl__rec_mode", help=H["record_mode"])
+        raw = st.session_state.get("cl__rec_mode") != "Browser-processed"
+        if raw:
+            with m2:
+                st.segmented_control("Channels", ["Mono", "Stereo"], key="cl__rec_channels",
+                                     help=H["record_channels"])
+            stereo = st.session_state.get("cl__rec_channels") == "Stereo"
+            got = record_raw("cl_raw_recorder", channels=2 if stereo else 1)
+            if got:
+                data, name, info = got
+                _raw_info(info)
+                play_original(data, name)
+                got = (data, name)
+        else:
+            got = record_audio("cl_recorder")
         if got:
             data, name = got
             c1, c2 = st.columns(2)
@@ -63,6 +106,10 @@ def _input_section(store: dict) -> None:
                     ok, msg = add_file(store, data, name)
                     (st.toast if ok else st.warning)(
                         f"Added {name}" if ok else msg)
+            if raw and st.button("Discard recording", key="cl_raw_clear",
+                                 help=H["clear_recording"]):
+                clear_raw("cl_raw_recorder")
+                st.rerun()
         else:
             st.caption("Recording needs microphone permission and works on HTTPS or localhost.")
 
@@ -277,7 +324,8 @@ def _results_section(store: dict, s: CleanerSettings, es: ExportSettings) -> Non
 
 
 def render() -> None:
-    persist_keys(P, CleanerSettings, extra=("cl__preset", "cl__mode"))
+    persist_keys(P, CleanerSettings,
+                 extra=("cl__preset", "cl__mode", "cl__rec_mode", "cl__rec_channels"))
     persist_keys(E, ExportSettings)
     persist_keys("cl_name_")
     hero("Section 1", "Audio Cleaner",

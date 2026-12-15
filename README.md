@@ -87,7 +87,18 @@ pyloudnorm keeps everything in-process and testable.
 ### Other libraries
 soundfile/libsndfile (WAV, FLAC, OGG, MP3 I/O), FFmpeg (M4A/AAC decoding; MP3, OGG and AAC encoding),
 torchaudio Kaiser-sinc resampling (only when needed), SciPy (zero-phase filters), Plotly (waveforms),
-and Streamlit's native `st.audio_input` for real browser recording (MediaRecorder API).
+and two browser recorders:
+
+- **Raw (default)**, `components/raw_recorder.py`: a small Streamlit components-v2 recorder. It asks
+  the browser to switch off its echo cancellation, noise suppression and automatic gain control,
+  captures PCM samples with the Web Audio API (AudioWorklet, ScriptProcessor fallback) at the
+  microphone's own sample rate, and builds an uncompressed 24-bit WAV in the browser. The app shows
+  what the browser actually reported, because a browser or operating system may ignore the request.
+  Limit: 5 minutes mono, 2.5 minutes stereo (`server.maxWidgetStateSize = 100` in
+  `.streamlit/config.toml` allows the upload). Tested in Chrome with a fake microphone playing a
+  sample file: the captured word matched the source at 0.00 dB gain with a -67 dB residual.
+- **Browser-processed**: Streamlit's `st.audio_input` (MediaRecorder). The browser applies its own
+  voice processing and Opus compression first. Set to 48 kHz; Streamlit's default is 16 kHz.
 
 ---
 

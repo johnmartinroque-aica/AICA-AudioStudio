@@ -11,6 +11,17 @@ HELP = {
     "record": "Click the microphone to start and the stop button to finish. A timer shows the "
               "length. Click ✕ to discard and record again. Your browser will ask for permission "
               "to use the microphone the first time.",
+    "record_mode": "**Raw (recommended)** records exactly what the microphone picks up: the "
+                   "browser's own noise suppression, echo cancellation and automatic volume are "
+                   "switched off, and nothing is compressed. The AI cleaner works best on this, "
+                   "and you can compare before and after honestly.\n\n"
+                   "**Browser-processed** uses the browser's standard recorder, which cleans and "
+                   "compresses the audio itself. Use it if raw recording does not work in your "
+                   "browser.",
+    "record_channels": "**Mono** is right for one voice and one microphone. Choose **Stereo** "
+                       "only if your microphone really records two different channels.",
+    "clear_recording": "Discard this recording. Files already sent to the cleaner stay in the "
+                       "list.",
     "download_recording": "Save the raw recording exactly as captured, before any cleaning.",
     "send_to_cleaner": "Add this recording to the file list below so it can be cleaned.",
     "clear_all": "Remove every file and result from this page. Nothing is kept on the server.",
