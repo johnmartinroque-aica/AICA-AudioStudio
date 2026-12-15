@@ -58,6 +58,22 @@ h3 { font-weight: 600; font-size: 1.05rem; margin-top: 0.4rem; }
 .aica-stat .label { font-size: .72rem; color: #64748B; text-transform: uppercase; letter-spacing: .05em; }
 .aica-stat .value { font-size: 1.02rem; font-weight: 600; color: #0F172A; margin-top: .1rem; }
 
+/* Hover "?" for custom HTML labels (stat cards etc.), styled like Streamlit's own */
+.aica-help {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; margin-left: 5px; border-radius: 999px;
+  border: 1px solid #94A3B8; color: #64748B; font-size: 9px; font-weight: 700;
+  text-transform: none; letter-spacing: 0; cursor: help; vertical-align: 1px;
+}
+.aica-help .aica-tip {
+  display: none; position: absolute; z-index: 1000; bottom: 140%; left: 50%;
+  transform: translateX(-50%); width: max-content; max-width: 260px;
+  background: #0F172A; color: #F8FAFC; padding: .45rem .6rem; border-radius: .45rem;
+  font-size: .76rem; font-weight: 400; line-height: 1.35; text-align: left;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, .18); white-space: normal;
+}
+.aica-help:hover .aica-tip, .aica-help:focus .aica-tip { display: block; }
+
 .aica-label { font-size: .78rem; font-weight: 600; color: #64748B; text-transform: uppercase; letter-spacing: .05em; margin-bottom: .2rem; }
 .aica-muted { color: #64748B; font-size: .85rem; }
 

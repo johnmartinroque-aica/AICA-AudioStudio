@@ -15,9 +15,12 @@ from config import (APP_NAME, NORMALIZER_EXPORT_PRESETS, NORMALIZER_PRESETS, Exp
 from processing.audio_exporter import MIME
 from processing.batch_normalizer import analyze, process
 from processing.loudness_normalizer import measure_lufs
-from ui.common import (apply_values, chips, file_store, hero, ingest_uploader, init_settings,
+from ui.common import (apply_values, chips, column_help, file_store, glossary_expander,
+                       hero, ingest_uploader,
+                       init_settings,
                        label, persist_keys, read_settings, settings_hash, stats, step)
 from ui.export_ui import encoded, export_settings_panel
+from ui.help_text import HELP as H
 from utils.audio_metadata import channels_label, fmt_duration
 from utils.file_manager import build_output_name, dedupe, make_zip
 
@@ -76,7 +79,7 @@ def _det_hash(s: NormalizerSettings) -> str:
 def _files_section(store: dict, s: NormalizerSettings) -> list[str]:
     step(1, "Upload recordings")
     ingest_uploader(store, "nm_uploader", "Drag and drop audio files (multiple allowed)",
-                    "WAV, MP3, FLAC, M4A, AAC or OGG")
+                    H["upload"])
     if not store:
         st.caption("Upload the recordings you want to make consistent, e.g. a set of words or "
                    "sentences.")
@@ -109,27 +112,27 @@ def _files_section(store: dict, s: NormalizerSettings) -> list[str]:
         })
     ids = list(store)
     df = pd.DataFrame(rows)
-    label(f"{len(store)} file(s) · select rows to preview or remove")
+    label(f"{len(store)} file(s) · select rows to preview or remove", help=H["file_table"])
     ev = st.dataframe(df, hide_index=True, width="stretch", on_select="rerun",
                       selection_mode="multi-row", key=f"nm_table_{len(store)}",
+                      column_config=column_help(df.columns),
                       height=min(420, 38 + 35 * len(df)))
     selected = [ids[i] for i in ev.selection.rows if i < len(ids)] if ev and ev.selection else []
     c1, c2, c3 = st.columns(3)
     with c1:
         if st.button("Detect speech boundaries", width="stretch",
-                     help="Analyse every file and show where speech starts and ends, "
-                          "before processing."):
+                     help=H["detect"]):
             _analyze(store, s, ids)
             st.rerun()
     with c2:
         if st.button(f"Remove selected ({len(selected)})", disabled=not selected,
-                     width="stretch"):
+                     width="stretch", help=H["remove_selected"]):
             for fid in selected:
                 for d in (store, lufs, analysis, results):
                     d.pop(fid, None)
             st.rerun()
     with c3:
-        if st.button("Clear all", width="stretch", key="nm_clear"):
+        if st.button("Clear all", width="stretch", key="nm_clear", help=H["clear_all"]):
             for d in (store, lufs, analysis, results, _cache()):
                 d.clear()
             st.session_state.pop("nm_zip", None)
@@ -203,7 +206,7 @@ def _settings_section() -> NormalizerSettings:
     c1, c2 = st.columns([3, 1.3])
     with c1:
         st.segmented_control("Preset", list(NORMALIZER_PRESETS) + ["Custom"], key="nm__preset",
-                             on_change=_apply_preset)
+                             on_change=_apply_preset, help=H["normalizer_preset"])
         st.caption({
             "English Speech": "−16 LUFS, −1 dBTP, 300 ms before speech, 500 ms after.",
             "Pronunciation Dataset": "−19 LUFS, −1.5 dBTP, 300 ms lead, 400 ms tail, mono "
@@ -211,7 +214,7 @@ def _settings_section() -> NormalizerSettings:
             "Custom": "Your own settings: adjust anything below.",
         }.get(st.session_state.get("nm__preset") or "Custom", ""))
     with c2:
-        st.segmented_control("Mode", ["Simple", "Advanced"], key="nm__mode")
+        st.segmented_control("Mode", ["Simple", "Advanced"], key="nm__mode", help=H["mode"])
     adv = st.session_state.get("nm__mode") == "Advanced"
 
     with st.container(border=True):
@@ -219,28 +222,27 @@ def _settings_section() -> NormalizerSettings:
         with a:
             label("Loudness")
             st.selectbox("Target loudness", list(LUFS_CHOICES), key="nm__lufs_choice",
-                         on_change=_on_lufs_choice,
-                         help="Perceived loudness per EBU R128 / ITU-R BS.1770. "
-                              "All files are matched to this value.")
+                         on_change=_on_lufs_choice, help=H["target_loudness_choice"])
             if st.session_state["nm__lufs_choice"] == "Custom":
                 st.number_input("Custom target (LUFS)", -40.0, -6.0, step=0.5,
-                                key=f"{P}target_lufs")
+                                key=f"{P}target_lufs", help=H["custom_lufs"])
             st.number_input("True peak limit (dBTP)", -6.0, 0.0, step=0.1, key=f"{P}true_peak_db",
-                            help="Inter-sample peaks are kept below this level by a transparent "
-                                 "limiter, preventing clipping.")
+                            help=H["true_peak"])
         with b:
             label("Silence alignment")
             st.segmented_control("Silence before speech", LEAD_CHOICES, key="nm__lead_choice",
-                                 on_change=_on_lead_choice)
+                                 on_change=_on_lead_choice, help=H["lead_silence"])
             if st.session_state.get("nm__lead_choice") == "Custom":
                 st.number_input("Custom leading silence (ms)", 0, 10000, step=10,
-                                key=f"{P}lead_ms")
+                                key=f"{P}lead_ms", help=H["custom_lead"])
             st.radio("Silence after speech", ["target", "preserve", "remove"],
                      key=f"{P}trail_mode", horizontal=True,
                      format_func=lambda v: {"target": "Set to target", "preserve": "Keep original",
-                                            "remove": "Remove"}[v])
+                                            "remove": "Remove"}[v],
+                     help=H["trail_mode"])
             if st.session_state[f"{P}trail_mode"] == "target":
-                st.number_input("Trailing silence (ms)", 0, 10000, step=10, key=f"{P}trail_ms")
+                st.number_input("Trailing silence (ms)", 0, 10000, step=10, key=f"{P}trail_ms",
+                                help=H["trail_ms"])
 
     if adv:
         with st.expander("Advanced settings", expanded=True):
@@ -251,50 +253,46 @@ def _settings_section() -> NormalizerSettings:
                              key=f"{P}loudness_mode",
                              format_func=lambda v: {"lufs": "Loudness (LUFS), recommended",
                                                     "peak": "Peak normalization",
-                                                    "off": "Off (align silence only)"}[v])
+                                                    "off": "Off (align silence only)"}[v],
+                             help=H["norm_mode"])
                 if st.session_state[f"{P}loudness_mode"] == "peak":
                     st.number_input("Peak target (dBTP)", -12.0, 0.0, step=0.5,
-                                    key=f"{P}peak_target_db")
+                                    key=f"{P}peak_target_db", help=H["peak_target"])
                 st.slider("Maximum gain (dB)", 0.0, 40.0, step=1.0, key=f"{P}max_gain_db",
-                          help="Very quiet files are not boosted beyond this, so background "
-                               "noise is not amplified excessively. Such files are flagged.")
+                          help=H["max_gain"])
                 st.toggle("Dynamic range compression", key=f"{P}compression",
-                          help="Off preserves natural dynamics. Enable to even out uneven "
-                               "levels within a file.")
+                          help=H["compression"])
                 if st.session_state[f"{P}compression"]:
-                    st.slider("Ratio", 1.2, 4.0, step=0.1, key=f"{P}compression_ratio")
+                    st.slider("Ratio", 1.2, 4.0, step=0.1, key=f"{P}compression_ratio",
+                              help=H["comp_ratio"])
                     st.slider("Threshold (dB relative to loudness)", -20.0, 6.0, step=1.0,
-                              key=f"{P}compression_threshold_db")
+                              key=f"{P}compression_threshold_db", help=H["comp_threshold"])
             with b:
                 label("Speech detection")
                 st.slider("Detection sensitivity", 0, 100, key=f"{P}sensitivity",
-                          help="Higher catches quieter speech and weak consonants earlier "
-                               "(/s/ /ʃ/ /f/ /θ/ /h/ /v/). Lower ignores more background noise.")
+                          help=H["sensitivity"])
                 st.number_input("Safety buffer (ms)", 0, 500, step=5, key=f"{P}safety_ms",
-                                help="Original audio kept just before the detected onset, so a "
-                                     "soft first consonant is never cut. Counts towards the "
-                                     "leading silence.")
+                                help=H["safety_ms"])
                 st.number_input("Minimum speech duration (ms)", 20, 2000, step=10,
                                 key=f"{P}min_speech_ms",
-                                help="Shorter sounds (clicks, pops) are not treated as speech.")
+                                help=H["min_speech"])
                 st.number_input("Minimum silence duration (ms)", 20, 2000, step=10,
                                 key=f"{P}min_silence_ms",
-                                help="Pauses shorter than this stay inside one speech region "
-                                     "(e.g. stop-consonant closures).")
+                                help=H["min_silence"])
             with c:
                 label("Other")
                 st.toggle("Align leading silence", key=f"{P}align_leading",
-                          help="Turn off to only normalise loudness.")
+                          help=H["align_leading"])
                 st.number_input("Maximum expected leading silence (ms)", 100, 60000, step=100,
                                 key=f"{P}max_lead_ms",
-                                help="Files whose speech starts later than this are flagged "
-                                     "for review (likely a noise or detection issue).")
+                                help=H["max_lead"])
                 st.toggle("Denoise before normalizing", key=f"{P}denoise",
-                          help="Runs AI noise removal first so normalization does not "
-                               "amplify background noise.")
+                          help=H["denoise_first"])
                 if st.session_state[f"{P}denoise"]:
-                    st.slider("Denoise strength", 1, 100, key=f"{P}denoise_strength")
+                    st.slider("Denoise strength", 1, 100, key=f"{P}denoise_strength",
+                              help=H["denoise_strength"])
 
+    glossary_expander()
     s = read_settings(P, NormalizerSettings)
     return s
 
@@ -307,10 +305,10 @@ def _preset_io(s: NormalizerSettings, es: ExportSettings) -> None:
         with c1:
             st.download_button("Save current settings (.json)", payload,
                                file_name="normalizer_preset.json", mime="application/json",
-                               width="stretch")
+                               width="stretch", help=H["save_preset"])
         with c2:
             up = st.file_uploader("Load preset", type=["json"], key="nm_preset_up",
-                                  label_visibility="collapsed")
+                                  help=H["load_preset"])
             if up is not None and st.session_state.get("nm__preset_loaded") != up.file_id:
                 try:
                     data = json.loads(up.getvalue().decode("utf-8"))
@@ -396,10 +394,11 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
             "Status": status,
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                 column_config=column_help(rows[0].keys() if rows else []),
                  height=min(460, 38 + 35 * len(rows)))
 
     if failed:
-        if st.button(f"Retry {len(failed)} failed file(s)"):
+        if st.button(f"Retry {len(failed)} failed file(s)", help=H["retry_failed"]):
             _process(store, s, failed)
             st.rerun()
 
@@ -410,7 +409,7 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
     with c1:
         if st.session_state.get("nm_zip", (None,))[0] != zkey:
             if st.button(f"Prepare ZIP ({len(ok)} files)", type="primary",
-                         width="stretch", disabled=not ok):
+                         width="stretch", disabled=not ok, help=H["prepare_zip"]):
                 bar = st.progress(0.0, text="Encoding…")
                 files = []
                 for i, fid in enumerate(ok):
@@ -424,7 +423,7 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
         else:
             st.download_button(f"Download ZIP ({len(ok)} files)", st.session_state["nm_zip"][1],
                                file_name="normalized_audio.zip", mime="application/zip",
-                               type="primary", width="stretch")
+                               type="primary", width="stretch", help=H["zip"])
 
     # Before/after comparison for one file
     if ok:
@@ -432,7 +431,8 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
         by_label = dict(zip(labels, ok))
         if st.session_state.get("nm_compare") not in by_label:
             st.session_state.pop("nm_compare", None)
-        sel_label = st.selectbox("Compare before / after", labels, key="nm_compare")
+        sel_label = st.selectbox("Compare before / after", labels, key="nm_compare",
+                                 help=H["compare"])
         sel = by_label[sel_label]
         _compare(store[sel], results[sel], s, es, cache, sel)
 
@@ -453,6 +453,7 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
                 with c2:
                     st.download_button("Download", data, file_name=f"{name_of[fid]}.{ext}",
                                        mime=MIME[es.fmt], key=f"nm_dl_{fid}",
+                                       help=f"Save **{name_of[fid]}.{ext}**",
                                        width="stretch")
 
 
@@ -504,7 +505,8 @@ def render() -> None:
     es = export_settings_panel(E, ExportSettings(suffix="_normalized"), show_prefix=True)
     _preset_io(s, es)
     if ids:
-        if st.button(f"Process all ({len(ids)})", type="primary", key="nm_run"):
+        if st.button(f"Process all ({len(ids)})", type="primary", key="nm_run",
+                     help=H["process_all"]):
             _process(store, s, ids)
             st.rerun()
     _results_section(store, s, es)

@@ -12,10 +12,12 @@ from config import (CLEANER_PRESET_HELP, CLEANER_PRESETS, SAMPLE_RATE_CHOICES, C
                     ExportSettings, noise_reduction_to_atten_db)
 from processing.audio_cleaner import clean_audio
 from processing.audio_exporter import MIME
-from ui.common import (add_file, apply_values, chips, file_meta_chips, file_store, hero,
+from ui.common import (add_file, apply_values, chips, file_meta_chips, file_store,
+                       glossary_expander, hero,
                        ingest_uploader, init_settings, label, persist_keys, read_settings,
                        settings_hash, stats, step)
 from ui.export_ui import encoded, export_settings_panel
+from ui.help_text import HELP as H
 from utils.audio_metadata import fmt_duration, fmt_lufs
 from utils.file_manager import build_output_name, human_size, make_zip
 
@@ -45,8 +47,7 @@ def _input_section(store: dict) -> None:
     step(1, "Add audio")
     tab_up, tab_rec = st.tabs(["Upload files", "Record in browser"])
     with tab_up:
-        ingest_uploader(store, "cl_uploader", "Drag and drop audio files",
-                        "WAV, MP3, FLAC, M4A, AAC or OGG · up to 200 MB each")
+        ingest_uploader(store, "cl_uploader", "Drag and drop audio files", H["upload"])
     with tab_rec:
         got = record_audio("cl_recorder")
         if got:
@@ -54,9 +55,11 @@ def _input_section(store: dict) -> None:
             c1, c2 = st.columns(2)
             with c1:
                 st.download_button("Download original recording", data, file_name=name,
-                                   mime="audio/wav", width="stretch")
+                                   mime="audio/wav", width="stretch",
+                                   help=H["download_recording"])
             with c2:
-                if st.button("Send to cleaner", type="primary", width="stretch"):
+                if st.button("Send to cleaner", type="primary", width="stretch",
+                             help=H["send_to_cleaner"]):
                     ok, msg = add_file(store, data, name)
                     (st.toast if ok else st.warning)(
                         f"Added {name}" if ok else msg)
@@ -69,7 +72,7 @@ def _input_section(store: dict) -> None:
     with head_l:
         label(f"{len(store)} file(s) ready")
     with head_r:
-        if st.button("Clear all", width="stretch", key="cl_clear"):
+        if st.button("Clear all", width="stretch", key="cl_clear", help=H["clear_all"]):
             store.clear()
             _results().clear()
             _cache().clear()
@@ -83,7 +86,7 @@ def _input_section(store: dict) -> None:
             with c2:
                 play_original(rec["data"], rec["name"])
             with c3:
-                if st.button("✕", key=f"cl_rm_{fid}", help="Remove this file"):
+                if st.button("✕", key=f"cl_rm_{fid}", help=H["remove_file"]):
                     store.pop(fid, None)
                     _results().pop(fid, None)
                     st.rerun()
@@ -98,30 +101,28 @@ def _settings_section() -> CleanerSettings:
     c1, c2 = st.columns([3, 1.3])
     with c1:
         st.segmented_control("Preset", list(CLEANER_PRESETS), key="cl__preset",
-                             on_change=_apply_preset, selection_mode="single")
+                             on_change=_apply_preset, selection_mode="single",
+                             help=H["cleaner_preset"])
         preset = st.session_state.get("cl__preset")
         if preset:
             st.caption(CLEANER_PRESET_HELP[preset])
     with c2:
-        st.segmented_control("Mode", ["Simple", "Advanced"], key="cl__mode")
+        st.segmented_control("Mode", ["Simple", "Advanced"], key="cl__mode", help=H["mode"])
     advanced = st.session_state.get("cl__mode") == "Advanced"
 
     with st.container(border=True):
         a, b = st.columns(2)
         with a:
             st.slider("Noise reduction strength", 0, 100, key=f"{P}noise_reduction",
-                      help="How much background noise the AI model (DeepFilterNet3) may remove. "
-                           "0 = off, 100 = unlimited.")
+                      help=H["noise_reduction"])
             atten = noise_reduction_to_atten_db(st.session_state[f"{P}noise_reduction"])
             st.caption("Off" if atten == 0 else
-                       ("Unlimited attenuation" if atten is None else f"Up to {atten:.0f} dB of noise removed"))
+                       ("Removes as much noise as possible" if atten is None
+                        else f"Removes up to {atten:.0f} dB of noise"))
         with b:
             st.slider("Voice preservation", 0, 100, key=f"{P}voice_preservation",
-                      help="Blends a portion of the original back in, only while someone is "
-                           "speaking. Higher = more natural voice and consonants, slightly more "
-                           "noise under the voice.")
-        st.toggle("Audio enhancement (clarity)", key=f"{P}enhancement",
-                  help="Subtle presence boost and low-mid cleanup for clearer speech.")
+                      help=H["voice_preservation"])
+        st.toggle("Audio enhancement (clarity)", key=f"{P}enhancement", help=H["enhancement"])
 
     if advanced:
         with st.expander("Advanced processing", expanded=True):
@@ -129,50 +130,46 @@ def _settings_section() -> CleanerSettings:
             with a:
                 label("Noise")
                 st.toggle("Extra suppression (post-filter)", key=f"{P}post_filter",
-                          help="DeepFilterNet's post-filter removes a little more residual noise "
-                               "in very noisy recordings. Can slightly thin the voice.")
+                          help=H["post_filter"])
                 st.slider("Background suppression between words (dB)", 0.0, 24.0, step=1.0,
-                          key=f"{P}background_suppression_db",
-                          help="Extra attenuation applied only where no speech is detected.")
+                          key=f"{P}background_suppression_db", help=H["background_suppression"])
                 st.slider("Speech enhancement intensity", 0, 100, key=f"{P}clarity",
-                          disabled=not st.session_state[f"{P}enhancement"],
-                          help="Intensity of the clarity EQ (max +3 dB presence, −2 dB low-mids).")
+                          disabled=not st.session_state[f"{P}enhancement"], help=H["clarity"])
             with b:
                 label("Filters")
                 st.select_slider("High-pass filter", options=[0, 40, 60, 70, 80, 100, 120, 150],
                                  key=f"{P}highpass_hz",
                                  format_func=lambda v: "Off" if v == 0 else f"{v} Hz",
-                                 help="Removes rumble and low hum below the cutoff. 60-80 Hz is "
-                                      "safe for nearly all voices.")
+                                 help=H["highpass"])
                 st.select_slider("Low-pass filter",
                                  options=[0, 6000, 8000, 10000, 12000, 14000, 16000, 18000],
                                  key=f"{P}lowpass_hz",
                                  format_func=lambda v: "Off" if v == 0 else f"{v / 1000:g} kHz",
-                                 help="Removes content above the cutoff. Leave Off to keep "
-                                      "/s/ and /ʃ/ crisp; use only for harsh hiss.")
+                                 help=H["lowpass"])
                 st.selectbox("Input sample rate", SAMPLE_RATE_CHOICES, key=f"{P}input_sample_rate",
                              format_func=lambda v: "Keep original (recommended)" if v == 0
                              else f"Resample to {v / 1000:g} kHz",
-                             help="Resample before processing. Normally keep original: the "
-                                  "model runs at 48 kHz internally and output returns to this rate.")
+                             help=H["input_sample_rate"])
             with c:
                 label("Level & silence")
                 st.toggle("Loudness normalization", key=f"{P}loudness_normalize",
-                          help="Normalises integrated loudness (EBU R128 / ITU-R BS.1770).")
+                          help=H["loudness_normalize"])
                 st.number_input("Target loudness (LUFS)", -40.0, -6.0, step=0.5,
-                                key=f"{P}target_lufs",
+                                key=f"{P}target_lufs", help=H["target_lufs"],
                                 disabled=not st.session_state[f"{P}loudness_normalize"])
                 st.number_input("True peak limit (dBTP)", -6.0, 0.0, step=0.1,
-                                key=f"{P}true_peak_db")
+                                key=f"{P}true_peak_db", help=H["true_peak"])
                 st.slider("Output volume adjustment (dB)", -12.0, 12.0, step=0.5,
-                          key=f"{P}output_gain_db",
-                          help="Applied after normalization. Clipping is always prevented.")
-                st.toggle("Remove leading silence", key=f"{P}trim_leading")
-                st.toggle("Remove trailing silence", key=f"{P}trim_trailing")
+                          key=f"{P}output_gain_db", help=H["output_gain"])
+                st.toggle("Remove leading silence", key=f"{P}trim_leading",
+                          help=H["trim_leading"])
+                st.toggle("Remove trailing silence", key=f"{P}trim_trailing",
+                          help=H["trim_trailing"])
                 st.slider("Silence kept around speech (ms)", 0, 1000, step=10,
-                          key=f"{P}trim_keep_ms",
+                          key=f"{P}trim_keep_ms", help=H["trim_keep"],
                           disabled=not (st.session_state[f"{P}trim_leading"]
                                         or st.session_state[f"{P}trim_trailing"]))
+    glossary_expander()
     return read_settings(P, CleanerSettings)
 
 
@@ -223,7 +220,7 @@ def _results_section(store: dict, s: CleanerSettings, es: ExportSettings) -> Non
                 st.markdown(f'<div class="aica-filename">{rec["name"]}</div>'
                             + chips([("Failed", "err")]), unsafe_allow_html=True)
                 st.error(r["error"])
-                if st.button("Retry", key=f"cl_retry_{fid}"):
+                if st.button("Retry", key=f"cl_retry_{fid}", help=H["retry"]):
                     _process(store, s, [fid])
                     st.rerun()
                 continue
@@ -263,19 +260,20 @@ def _results_section(store: dict, s: CleanerSettings, es: ExportSettings) -> Non
                 ("Processing", f"{res.seconds:.2f} s"),
             ])
             with st.expander("Processing steps"):
+                st.caption(H["processing_steps"])
                 st.markdown("\n".join(f"- {x}" for x in res.steps) or "No processing applied.")
             d1, d2 = st.columns([2, 1], vertical_alignment="bottom")
             with d1:
-                st.text_input("Output filename", key=name_key,
-                              help="Invalid characters are replaced automatically.")
+                st.text_input("Output filename", key=name_key, help=H["output_filename"])
             with d2:
                 st.download_button(f"Download {ext.upper()}", data, file_name=fname,
                                    mime=MIME[es.fmt], type="primary", width="stretch",
-                                   key=f"cl_dl_{fid}")
+                                   key=f"cl_dl_{fid}",
+                                   help=f"Save the cleaned file as **{fname}**.")
     if len(zip_files) > 1:
         st.download_button(f"Download all ({len(zip_files)} files, ZIP)", make_zip(zip_files),
                            file_name="cleaned_audio.zip", mime="application/zip",
-                           width="stretch", key="cl_zip")
+                           width="stretch", key="cl_zip", help=H["zip"])
 
 
 def render() -> None:
@@ -299,7 +297,9 @@ def render() -> None:
         c1, c2 = st.columns([1, 2])
         with c1:
             run = st.button(f"{label_btn} ({len(store)})", type="primary",
-                            width="stretch", key="cl_run")
+                            width="stretch", key="cl_run",
+                            help=H["reprocess"] if label_btn.startswith("Re")
+                            else "Clean every file in the list with the settings above.")
         if run:
             _process(store, s, list(store))
             st.rerun()

@@ -45,15 +45,44 @@ def chips(items: list[str | tuple[str, str]]) -> str:
     return '<div class="aica-meta">' + "".join(out) + "</div>"
 
 
+def _help_mark(text: str | None) -> str:
+    if not text:
+        return ""
+    return (f'<span class="aica-help" tabindex="0" role="note" '
+            f'aria-label="{html.escape(text, quote=True)}">?'
+            f'<span class="aica-tip">{html.escape(text)}</span></span>')
+
+
+def glossary_expander() -> None:
+    from ui.help_text import GLOSSARY
+
+    with st.expander("What do these terms mean?  (dB, LUFS, Hz, sample rate…)",
+                     icon=":material/menu_book:"):
+        st.markdown("Hover over any **?** next to a setting for a short explanation. "
+                    "Here are the common terms in one place:")
+        st.markdown(GLOSSARY)
+
+
+def column_help(columns) -> dict:
+    """column_config giving every known table column a hover explanation."""
+    from ui.help_text import COLUMN_HELP
+
+    return {c: st.column_config.Column(help=COLUMN_HELP[c]) for c in columns if c in COLUMN_HELP}
+
+
 def stats(items: list[tuple[str, str]]) -> None:
+    from ui.help_text import STAT_HELP
+
     cells = "".join(
-        f'<div class="aica-stat"><div class="label">{html.escape(k)}</div>'
+        f'<div class="aica-stat"><div class="label">{html.escape(k)}'
+        f'{_help_mark(STAT_HELP.get(k))}</div>'
         f'<div class="value">{html.escape(v)}</div></div>' for k, v in items)
     st.markdown(f'<div class="aica-stats">{cells}</div>', unsafe_allow_html=True)
 
 
-def label(text: str) -> None:
-    st.markdown(f'<div class="aica-label">{html.escape(text)}</div>', unsafe_allow_html=True)
+def label(text: str, help: str | None = None) -> None:
+    st.markdown(f'<div class="aica-label">{html.escape(text)}{_help_mark(help)}</div>',
+                unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ file store

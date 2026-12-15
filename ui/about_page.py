@@ -4,6 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from ui.common import hero
+from ui.help_text import GLOSSARY
 
 
 def render() -> None:
@@ -36,3 +37,5 @@ def render() -> None:
   every detected onset for this reason. Use **Detect speech boundaries** to check files before processing.
 - Very long files (over 30 minutes) are not accepted, to keep the shared server responsive.
 """)
+    st.markdown("### Glossary")
+    st.markdown(GLOSSARY)

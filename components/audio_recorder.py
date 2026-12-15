@@ -9,14 +9,15 @@ from datetime import datetime
 
 import streamlit as st
 
+from ui.help_text import HELP
+
 
 def record_audio(key: str):
     """Returns (bytes, filename) once a recording exists, else None."""
     rec = st.audio_input(
         "Record from your microphone",
         key=key,
-        help="Click the microphone to start, click stop to finish. Use the ✕ to discard "
-             "and record again. Your browser will ask for microphone permission.",
+        help=HELP["record"],
     )
     if rec is None:
         return None

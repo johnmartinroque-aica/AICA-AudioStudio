@@ -62,6 +62,33 @@ def test_pages_render_empty():
         run(page_app(m))
 
 
+def _widgets_without_help(at: AppTest) -> list[str]:
+    groups = ("slider", "select_slider", "selectbox", "toggle", "number_input", "text_input",
+              "radio", "button", "segmented_control")
+    missing = []
+    for g in groups:
+        for w in getattr(at, g, []):
+            if not str(getattr(w, "help", "") or "").strip():
+                missing.append(f"{g}: {w.label}")
+    return missing
+
+
+@pytest.mark.skipif(not SAMPLES, reason="sample audios not present")
+def test_every_control_has_help():
+    """Every setting/button on both tools (Advanced mode, with results) has a '?' tooltip."""
+    for module, store_key, mode_key, run_key in (
+            ("cleaner_page", "files_cleaner", "cl__mode", "cl_run"),
+            ("normalizer_page", "files_normalizer", "nm__mode", "nm_run")):
+        at = run(page_app(module))
+        load_into(at, store_key, SAMPLES[:2])
+        at.session_state[mode_key] = "Advanced"
+        run(at)
+        button(at, key=run_key).click()
+        run(at)
+        missing = _widgets_without_help(at)
+        assert not missing, f"{module}: controls without help: {missing}"
+
+
 @pytest.mark.skipif(not SAMPLES, reason="sample audios not present")
 def test_cleaner_end_to_end():
     at = run(page_app("cleaner_page"))
