@@ -121,9 +121,8 @@ class NormalizerSettings:
     compression: bool = False
     compression_ratio: float = 2.0
     compression_threshold_db: float = -6.0   # relative to integrated loudness
-    # Optional denoise before normalizing
-    denoise: bool = False
-    denoise_strength: int = 40
+    # Optional Audio Cleaner pass before normalizing (its settings are a CleanerSettings)
+    clean_first: bool = False
     # Silence alignment
     align_leading: bool = True
     lead_ms: int = 300
@@ -155,6 +154,8 @@ NORMALIZER_PRESETS: dict[str, dict[str, Any]] = {
         sensitivity=70, min_speech_ms=60, min_silence_ms=250, safety_ms=50,
     ),
 }
+NORMALIZER_CLEAN_PRESET = "Light"   # default cleaning preset inside the normalizer
+
 NORMALIZER_EXPORT_PRESETS: dict[str, dict[str, Any]] = {
     "English Speech": dict(fmt="WAV", bit_depth=24, sample_rate=0, channels="original"),
     "Pronunciation Dataset": dict(fmt="WAV", bit_depth=24, sample_rate=48000, channels="mono"),

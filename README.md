@@ -118,8 +118,16 @@ output gain (clip-safe). Format, sample rate, channels and bit depth are applied
 **Resampling happens only when the source is not 48 kHz** (for the model) or when you ask for a
 different output rate.
 
-**Normalizer pipeline:** (optional denoise) → onset/offset detection → silence alignment (safety buffer
-of original audio, then digital silence) → LUFS or peak normalisation and limiter → verification.
+**Normalizer pipeline:** (optional Audio Cleaner pass) → onset/offset detection → silence alignment
+(safety buffer of original audio, then digital silence) → LUFS or peak normalisation and limiter →
+verification. The optional cleaning step ("Clean audio first", off by default, Light preset) uses the
+same model and settings as the Audio Cleaner, minus its level, trimming and resampling options, which
+the normalizer handles itself. Audio stays in 32-bit float between the steps and is limited once, at
+the end. Cleaned audio is brought to the target loudness before speech detection, because Silero VAD
+hears a soft first consonant late on very quiet, noise-free audio. Measured on 20 sample words, the
+result matches running the Audio Cleaner and then the normalizer (median difference -122 dB); with
+Balanced, 4 of 20 files differ by up to 10 ms at the speech start and up to 0.3 s in where the word end is
+detected.
 
 **Concurrency and privacy:** each browser session has its own in-memory file store
 (`st.session_state`), so users never see each other's files. A single model instance is shared and

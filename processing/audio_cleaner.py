@@ -35,7 +35,8 @@ class CleanResult:
 
 
 def clean_audio(audio: AudioData, s: CleanerSettings,
-                progress: Callable[[float, str], None] | None = None) -> CleanResult:
+                progress: Callable[[float, str], None] | None = None,
+                clip_protect: bool = True) -> CleanResult:
     t0 = time.perf_counter()
     p = progress or (lambda f, m: None)
     steps: list[str] = []
@@ -106,7 +107,7 @@ def clean_audio(audio: AudioData, s: CleanerSettings,
         x = x * dsp.db_to_lin(s.output_gain_db)
         steps.append(f"Output gain {s.output_gain_db:+.1f} dB")
 
-    if true_peak_db(x, sr) > -0.1:     # never ship clipped audio
+    if clip_protect and true_peak_db(x, sr) > -0.1:     # never ship clipped audio
         x = true_peak_limit(x, sr, min(-0.1, s.true_peak_db))
         steps.append("Clip protection")
 

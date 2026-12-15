@@ -162,10 +162,13 @@ HELP = {
     "max_lead": "If speech appears to start later than this, the file is flagged for review. "
                 "It usually means a noise was mistaken for speech, or the file has a very long "
                 "pause.",
-    "denoise_first": "Removes background noise with the AI model **before** adjusting the "
-                     "volume, so quiet recordings do not get louder noise when turned up.",
-    "denoise_strength": "How much noise to remove (0–100). Lower values keep the voice most "
-                        "natural.",
+    "clean_first": "Runs the **Audio Cleaner** on every file before the volume and silence "
+                   "are adjusted, using the same AI model and settings as the Audio Cleaner "
+                   "tab. Quiet recordings then do not get louder background noise when turned "
+                   "up, and the start of speech is found more reliably.\n\n"
+                   "Off by default. **Light** is recommended for fairly clean pronunciation "
+                   "recordings; Balanced and Strong can soften soft sounds like /f/, /h/, /v/. "
+                   "Processing takes a little longer.",
     "save_preset": "Download your current settings as a small file so you can reuse them "
                    "later or share them with others.",
     "load_preset": "Load a settings file you saved earlier.",
@@ -185,6 +188,8 @@ COLUMN_HELP = {
     "Current loudness": "How loud the file sounds now, in LUFS (closer to 0 = louder).",
     "Detected onset": "When the speech starts in the original file (ms = milliseconds).",
     "Speech end": "When the speech ends in the original file.",
+    "Cleaning": "Which Audio Cleaner preset was applied before normalizing (Off = not "
+                "cleaned; Custom = your own cleaning settings).",
     "Status": "Ready → Analyzed (speech detected) → Processed.",
     "Original LUFS": "Perceived loudness before processing (closer to 0 = louder).",
     "Final LUFS": "Perceived loudness after processing. Should be close to your target.",

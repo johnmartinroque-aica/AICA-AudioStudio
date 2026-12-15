@@ -82,6 +82,8 @@ def test_every_control_has_help():
         at = run(page_app(module))
         load_into(at, store_key, SAMPLES[:2])
         at.session_state[mode_key] = "Advanced"
+        if module == "normalizer_page":
+            at.session_state["nm_clean_first"] = True   # show the cleaning controls too
         run(at)
         button(at, key=run_key).click()
         run(at)
@@ -143,3 +145,43 @@ def test_normalizer_end_to_end():
     z = zipfile.ZipFile(io.BytesIO(at.session_state["nm_zip"][1]))
     names = z.namelist()
     assert len(names) == len(SAMPLES) and all(n.endswith("_normalized.wav") for n in names)
+
+
+@pytest.mark.skipif(not SAMPLES, reason="sample audios not present")
+def test_normalizer_with_cleaning():
+    """Clean-first option: same loudness and alignment targets, cleaner actually applied."""
+    import numpy as np
+
+    at = run(page_app("normalizer_page"))
+    load_into(at, "files_normalizer", SAMPLES)
+    at.session_state["nm__mode"] = "Advanced"
+    run(at)
+    at.toggle(key="nm_clean_first").set_value(True)
+    run(at)
+    assert at.session_state["nmc__preset"] == "Light"
+    assert at.session_state["nmc_noise_reduction"] == 25
+    at.segmented_control(key="nmc__preset").set_value("Balanced")
+    run(at)
+    assert at.session_state["nmc_noise_reduction"] == 60
+    button(at, key="nm_run").click()
+    run(at)
+    res = at.session_state["nm_results"]
+    cleaned = at.session_state["nm_cleaned"]
+    assert len(res) == len(SAMPLES) and len(cleaned) == len(SAMPLES)
+    for fid, item in res.items():
+        assert item["error"] is None, item["error"]
+        assert item["cleaned"] == "Balanced"
+        r = item["r"]
+        assert abs(r.loud.lufs_after - (-16.0)) < 0.5
+        assert r.loud.tp_after <= -0.9
+        assert r.measured_lead_ms is not None and abs(r.measured_lead_ms - 300) <= 15
+        # "before" loudness describes the upload, not the cleaned intermediate
+        from processing.loudness_normalizer import measure_lufs
+        a = at.session_state["files_normalizer"][fid]["audio"]
+        assert abs(r.loud.lufs_before - measure_lufs(a.samples, a.sr)) < 0.01
+        # the cleaned intermediate really differs from the original
+        assert not np.allclose(cleaned[fid][1].samples, a.samples)
+    # turning cleaning off marks results as outdated (different settings hash)
+    at.toggle(key="nm_clean_first").set_value(False)
+    run(at)
+    assert any("Settings changed" in str(i.value) for i in at.info)

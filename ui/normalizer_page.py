@@ -10,10 +10,11 @@ import streamlit as st
 
 from components.audio_player import play_original, play_processed
 from components.waveform import ACCENT, ACCENT_2, MUTED, normalize_for_display, waveform_figure
-from config import (APP_NAME, NORMALIZER_EXPORT_PRESETS, NORMALIZER_PRESETS, ExportSettings,
-                    NormalizerSettings)
+from config import (APP_NAME, CLEANER_PRESET_HELP, CLEANER_PRESETS, NORMALIZER_CLEAN_PRESET,
+                    NORMALIZER_EXPORT_PRESETS, NORMALIZER_PRESETS, CleanerSettings,
+                    ExportSettings, NormalizerSettings, noise_reduction_to_atten_db)
 from processing.audio_exporter import MIME
-from processing.batch_normalizer import analyze, process
+from processing.batch_normalizer import analyze, preclean, process
 from processing.loudness_normalizer import measure_lufs
 from ui.common import (apply_values, chips, column_help, file_store, glossary_expander,
                        hero, ingest_uploader,
@@ -26,6 +27,7 @@ from utils.file_manager import build_output_name, dedupe, make_zip
 
 P = "nm_"
 E = "nmx_"
+C = "nmc_"      # Audio Cleaner settings used inside the normalizer
 LEAD_CHOICES = ["100 ms", "200 ms", "300 ms", "500 ms", "Custom"]
 LUFS_CHOICES = {"Speech (−16 LUFS)": -16.0, "Speech, mono (−19 LUFS)": -19.0, "Custom": None}
 PAGE = 25
@@ -70,13 +72,51 @@ def _on_lufs_choice():
         st.session_state[f"{P}target_lufs"] = v
 
 
-def _det_hash(s: NormalizerSettings) -> str:
-    keys = ("sensitivity", "min_speech_ms", "min_silence_ms", "denoise", "denoise_strength")
-    return json.dumps({k: getattr(s, k) for k in keys}, sort_keys=True)
+def _apply_clean_preset():
+    name = st.session_state.get("nmc__preset")
+    if name in CLEANER_PRESETS:
+        apply_values(C, CLEANER_PRESETS[name])
+
+
+def _clean_label(cs: CleanerSettings) -> str:
+    """Name of the cleaning preset these settings match, else 'Custom'."""
+    d = cs.to_dict()
+    for name, vals in CLEANER_PRESETS.items():
+        if all(d.get(k) == v for k, v in vals.items()):
+            return name
+    return "Custom"
+
+
+def _clean_hash(s: NormalizerSettings, cs: CleanerSettings) -> str:
+    return settings_hash(cs) if s.clean_first else "off"
+
+
+def _run_hash(s: NormalizerSettings, cs: CleanerSettings) -> str:
+    return settings_hash(s, cs) if s.clean_first else settings_hash(s)
+
+
+def _det_hash(s: NormalizerSettings, cs: CleanerSettings) -> str:
+    d = {k: getattr(s, k) for k in ("sensitivity", "min_speech_ms", "min_silence_ms")}
+    d["clean"] = _clean_hash(s, cs)
+    return json.dumps(d, sort_keys=True)
+
+
+def _cleaned(store: dict, fid: str, s: NormalizerSettings, cs: CleanerSettings):
+    """The cleaned version of one file (cached per cleaning settings), or None when the
+    cleaning step is off."""
+    if not s.clean_first:
+        return None
+    cache = _state("cleaned")
+    h = _clean_hash(s, cs)
+    hit = cache.get(fid)
+    if hit is None or hit[0] != h:
+        hit = (h, preclean(store[fid]["audio"], cs).audio)
+        cache[fid] = hit
+    return hit[1]
 
 
 # ------------------------------------------------------------------ files
-def _files_section(store: dict, s: NormalizerSettings) -> list[str]:
+def _files_section(store: dict, s: NormalizerSettings, cs: CleanerSettings) -> list[str]:
     step(1, "Upload recordings")
     ingest_uploader(store, "nm_uploader", "Drag and drop audio files (multiple allowed)",
                     H["upload"])
@@ -87,7 +127,7 @@ def _files_section(store: dict, s: NormalizerSettings) -> list[str]:
     lufs = _state("lufs")
     analysis = _state("analysis")
     results = _state("results")
-    dh = _det_hash(s)
+    dh = _det_hash(s, cs)
     rows = []
     for fid, rec in store.items():
         a = rec["audio"]
@@ -122,41 +162,43 @@ def _files_section(store: dict, s: NormalizerSettings) -> list[str]:
     with c1:
         if st.button("Detect speech boundaries", width="stretch",
                      help=H["detect"]):
-            _analyze(store, s, ids)
+            _analyze(store, s, cs, ids)
             st.rerun()
     with c2:
         if st.button(f"Remove selected ({len(selected)})", disabled=not selected,
                      width="stretch", help=H["remove_selected"]):
             for fid in selected:
-                for d in (store, lufs, analysis, results):
+                for d in (store, lufs, analysis, results, _state("cleaned")):
                     d.pop(fid, None)
             st.rerun()
     with c3:
         if st.button("Clear all", width="stretch", key="nm_clear", help=H["clear_all"]):
-            for d in (store, lufs, analysis, results, _cache()):
+            for d in (store, lufs, analysis, results, _state("cleaned"), _cache()):
                 d.clear()
             st.session_state.pop("nm_zip", None)
             st.rerun()
-    _boundary_preview(store, s, selected[:1] or ids[:1])
+    _boundary_preview(store, s, cs, selected[:1] or ids[:1])
     return ids
 
 
-def _analyze(store: dict, s: NormalizerSettings, ids: list[str]) -> None:
+def _analyze(store: dict, s: NormalizerSettings, cs: CleanerSettings, ids: list[str]) -> None:
     analysis = _state("analysis")
     bar = st.progress(0.0, text="Detecting speech…")
-    dh = _det_hash(s)
+    dh = _det_hash(s, cs)
+    verb = "Cleaning and analysing" if s.clean_first else "Analysing"
     for i, fid in enumerate(ids):
         rec = store[fid]
-        bar.progress(i / len(ids), text=f"Analysing {rec['name']}")
+        bar.progress(i / len(ids), text=f"{verb} {rec['name']}")
         try:
-            b, lufs = analyze(rec["audio"], s)
+            b, lufs = analyze(rec["audio"], s, _cleaned(store, fid, s, cs))
             analysis[fid] = {"bounds": b, "hash": dh}
         except Exception as e:
             analysis[fid] = {"bounds": None, "hash": dh, "error": str(e)}
     bar.empty()
 
 
-def _boundary_preview(store: dict, s: NormalizerSettings, ids: list[str]) -> None:
+def _boundary_preview(store: dict, s: NormalizerSettings, cs: CleanerSettings,
+                      ids: list[str]) -> None:
     if not ids:
         return
     fid = ids[0]
@@ -166,7 +208,7 @@ def _boundary_preview(store: dict, s: NormalizerSettings, ids: list[str]) -> Non
         play_original(rec["data"], rec["name"])
         a = rec["audio"]
         markers, regions = [], []
-        if an and an.get("bounds") is not None and an["hash"] == _det_hash(s):
+        if an and an.get("bounds") is not None and an["hash"] == _det_hash(s, cs):
             b = an["bounds"]
             if b.found:
                 keep_from = max(0.0, b.onset_s - s.safety_ms / 1000)
@@ -192,9 +234,66 @@ def _boundary_preview(store: dict, s: NormalizerSettings, ids: list[str]) -> Non
 
 
 # ------------------------------------------------------------------ settings
-def _settings_section() -> NormalizerSettings:
+def _init_clean() -> None:
+    init_settings(C, CleanerSettings(**CLEANER_PRESETS[NORMALIZER_CLEAN_PRESET]))
+    st.session_state.setdefault("nmc__preset", NORMALIZER_CLEAN_PRESET)
+
+
+def _clean_settings(adv: bool) -> None:
+    """Optional Audio Cleaner pass, with the same parameters as the Audio Cleaner tab."""
+    with st.container(border=True):
+        label("Noise removal")
+        st.toggle("Clean audio first (AI noise removal)", key=f"{P}clean_first",
+                  help=H["clean_first"])
+        if not st.session_state[f"{P}clean_first"]:
+            st.caption("Off: files are normalized as uploaded. Turn on to remove background "
+                       "noise first, with the same AI model and settings as the Audio Cleaner.")
+            return
+        st.segmented_control("Cleaning preset", list(CLEANER_PRESETS), key="nmc__preset",
+                             on_change=_apply_clean_preset, selection_mode="single",
+                             help=H["cleaner_preset"])
+        preset = st.session_state.get("nmc__preset")
+        if preset:
+            st.caption(CLEANER_PRESET_HELP[preset])
+        a, b = st.columns(2)
+        with a:
+            st.slider("Noise reduction strength", 0, 100, key=f"{C}noise_reduction",
+                      help=H["noise_reduction"])
+            atten = noise_reduction_to_atten_db(st.session_state[f"{C}noise_reduction"])
+            st.caption("Off" if atten == 0 else
+                       ("Removes as much noise as possible" if atten is None
+                        else f"Removes up to {atten:.0f} dB of noise"))
+        with b:
+            st.slider("Voice preservation", 0, 100, key=f"{C}voice_preservation",
+                      help=H["voice_preservation"])
+        st.toggle("Audio enhancement (clarity)", key=f"{C}enhancement", help=H["enhancement"])
+        if adv:
+            a, b = st.columns(2)
+            with a:
+                st.toggle("Extra suppression (post-filter)", key=f"{C}post_filter",
+                          help=H["post_filter"])
+                st.slider("Background suppression between words (dB)", 0.0, 24.0, step=1.0,
+                          key=f"{C}background_suppression_db", help=H["background_suppression"])
+                st.slider("Speech enhancement intensity", 0, 100, key=f"{C}clarity",
+                          disabled=not st.session_state[f"{C}enhancement"], help=H["clarity"])
+            with b:
+                st.select_slider("High-pass filter", options=[0, 40, 60, 70, 80, 100, 120, 150],
+                                 key=f"{C}highpass_hz",
+                                 format_func=lambda v: "Off" if v == 0 else f"{v} Hz",
+                                 help=H["highpass"])
+                st.select_slider("Low-pass filter",
+                                 options=[0, 6000, 8000, 10000, 12000, 14000, 16000, 18000],
+                                 key=f"{C}lowpass_hz",
+                                 format_func=lambda v: "Off" if v == 0 else f"{v / 1000:g} kHz",
+                                 help=H["lowpass"])
+            st.caption("Volume, silence and sample rate are set by the normalizer, so the "
+                       "Audio Cleaner's level and trimming options are not used here.")
+
+
+def _settings_section() -> tuple[NormalizerSettings, CleanerSettings]:
     step(2, "Normalization settings")
     init_settings(P, NormalizerSettings())
+    _init_clean()
     init_settings(E, ExportSettings(suffix="_normalized"))
     if "nm__preset" not in st.session_state:
         st.session_state["nm__preset"] = "English Speech"
@@ -244,6 +343,8 @@ def _settings_section() -> NormalizerSettings:
                 st.number_input("Trailing silence (ms)", 0, 10000, step=10, key=f"{P}trail_ms",
                                 help=H["trail_ms"])
 
+    _clean_settings(adv)
+
     if adv:
         with st.expander("Advanced settings", expanded=True):
             a, b, c = st.columns(3)
@@ -286,21 +387,15 @@ def _settings_section() -> NormalizerSettings:
                 st.number_input("Maximum expected leading silence (ms)", 100, 60000, step=100,
                                 key=f"{P}max_lead_ms",
                                 help=H["max_lead"])
-                st.toggle("Denoise before normalizing", key=f"{P}denoise",
-                          help=H["denoise_first"])
-                if st.session_state[f"{P}denoise"]:
-                    st.slider("Denoise strength", 1, 100, key=f"{P}denoise_strength",
-                              help=H["denoise_strength"])
 
     glossary_expander()
-    s = read_settings(P, NormalizerSettings)
-    return s
+    return read_settings(P, NormalizerSettings), read_settings(C, CleanerSettings)
 
 
-def _preset_io(s: NormalizerSettings, es: ExportSettings) -> None:
+def _preset_io(s: NormalizerSettings, cs: CleanerSettings, es: ExportSettings) -> None:
     with st.expander("Save or load a settings preset"):
         payload = json.dumps({"app": APP_NAME, "kind": "normalizer", "settings": s.to_dict(),
-                              "export": es.to_dict()}, indent=2)
+                              "cleaner": cs.to_dict(), "export": es.to_dict()}, indent=2)
         c1, c2 = st.columns(2)
         with c1:
             st.download_button("Save current settings (.json)", payload,
@@ -316,6 +411,9 @@ def _preset_io(s: NormalizerSettings, es: ExportSettings) -> None:
                         raise ValueError("not a Batch Normalizer preset")
                     apply_values(P, NormalizerSettings.from_dict(data["settings"]).to_dict())
                     apply_values(E, ExportSettings.from_dict(data.get("export", {})).to_dict())
+                    if "cleaner" in data:
+                        apply_values(C, CleanerSettings.from_dict(data["cleaner"]).to_dict())
+                        st.session_state["nmc__preset"] = None
                     st.session_state["nm__preset"] = "Custom"
                     _sync_choices()
                     st.session_state["nm__preset_loaded"] = up.file_id
@@ -325,18 +423,20 @@ def _preset_io(s: NormalizerSettings, es: ExportSettings) -> None:
 
 
 # ------------------------------------------------------------------ processing
-def _process(store: dict, s: NormalizerSettings, ids: list[str]) -> None:
+def _process(store: dict, s: NormalizerSettings, cs: CleanerSettings, ids: list[str]) -> None:
     results = _state("results")
-    h = settings_hash(s)
+    h = _run_hash(s, cs)
     bar = st.progress(0.0, text="Starting…")
     t0 = time.perf_counter()
+    verb = "Cleaning and normalizing" if s.clean_first else "Processing"
     for i, fid in enumerate(ids):
         rec = store[fid]
-        bar.progress(i / len(ids), text=f"Processing {i + 1}/{len(ids)}: {rec['name']}")
+        bar.progress(i / len(ids), text=f"{verb} {i + 1}/{len(ids)}: {rec['name']}")
         try:
-            r = process(rec["audio"], s)
-            results[fid] = {"r": r, "hash": h, "error": None}
-            _state("analysis")[fid] = {"bounds": r.bounds, "hash": _det_hash(s)}
+            r = process(rec["audio"], s, _cleaned(store, fid, s, cs))
+            results[fid] = {"r": r, "hash": h, "error": None,
+                            "cleaned": _clean_label(cs) if s.clean_first else None}
+            _state("analysis")[fid] = {"bounds": r.bounds, "hash": _det_hash(s, cs)}
         except Exception as e:
             results[fid] = {"r": None, "hash": h, "error": f"{type(e).__name__}: {e}"}
     bar.empty()
@@ -348,12 +448,13 @@ def _out_name(rec: dict, es: ExportSettings, ext: str) -> str:
     return build_output_name(rec["name"], ext, es.suffix, es.prefix)
 
 
-def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> None:
+def _results_section(store: dict, s: NormalizerSettings, cs: CleanerSettings,
+                     es: ExportSettings) -> None:
     results = {fid: r for fid, r in _state("results").items() if fid in store}
     if not results:
         return
     step(4, "Results")
-    h = settings_hash(s)
+    h = _run_hash(s, cs)
     if any(r["hash"] != h for r in results.values()):
         st.info("Settings changed since processing. Click **Process all** again to apply them.")
     run = st.session_state.get("nm__last_run", {})
@@ -379,7 +480,7 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
             rows.append({"Filename": rec["name"], "Original LUFS": None, "Final LUFS": None,
                          "Detected onset (ms)": None, "Original lead (ms)": None,
                          "Final leading silence (ms)": None, "True peak (dBTP)": None,
-                         "Status": "❌ " + item["error"]})
+                         "Cleaning": None, "Status": "❌ " + item["error"]})
             continue
         status = "✅ OK" if not r.warnings else "⚠️ " + "; ".join(r.warnings)
         fl = r.measured_lead_ms if r.measured_lead_ms is not None else r.final_lead_ms
@@ -391,6 +492,7 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
             "Original lead (ms)": round(r.original_lead_ms) if r.original_lead_ms is not None else None,
             "Final leading silence (ms)": round(fl) if fl is not None else None,
             "True peak (dBTP)": round(r.loud.tp_after, 2),
+            "Cleaning": item.get("cleaned") or "Off",
             "Status": status,
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
@@ -399,7 +501,7 @@ def _results_section(store: dict, s: NormalizerSettings, es: ExportSettings) -> 
 
     if failed:
         if st.button(f"Retry {len(failed)} failed file(s)", help=H["retry_failed"]):
-            _process(store, s, failed)
+            _process(store, s, cs, failed)
             st.rerun()
 
     cache = _cache()
@@ -485,6 +587,7 @@ def _compare(rec: dict, item: dict, s: NormalizerSettings, es: ExportSettings, c
                            f"gain {r.loud.gain_db:+.1f} dB",
                            f"true peak {r.loud.tp_after:.2f} dBTP",
                            f"duration {fmt_duration(a0.duration)} → {fmt_duration(a1.duration)}"]
+                          + ([f"cleaned: {item['cleaned']}"] if item.get("cleaned") else [])
                           + [(w, "warn") for w in r.warnings]), unsafe_allow_html=True)
 
 
@@ -492,21 +595,24 @@ def render() -> None:
     persist_keys(P, NormalizerSettings,
                  extra=("nm__preset", "nm__mode", "nm__lead_choice", "nm__lufs_choice"))
     persist_keys(E, ExportSettings)
+    persist_keys(C, CleanerSettings, extra=("nmc__preset",))
     hero("Section 2", "Batch Audio Normalizer",
          "Make a set of recordings consistent: the same perceived loudness (LUFS) and the same "
          "silence before speech begins. Weak first consonants are kept intact.")
     store = file_store("normalizer")
     s_preview = read_settings(P, NormalizerSettings) if f"{P}sensitivity" in st.session_state \
         else NormalizerSettings()
-    ids = _files_section(store, s_preview)
-    s = _settings_section()
+    cs_preview = read_settings(C, CleanerSettings) if f"{C}noise_reduction" in st.session_state \
+        else CleanerSettings(**CLEANER_PRESETS[NORMALIZER_CLEAN_PRESET])
+    ids = _files_section(store, s_preview, cs_preview)
+    s, cs = _settings_section()
     step(3, "Output")
     init_settings(E, ExportSettings(suffix="_normalized"))
     es = export_settings_panel(E, ExportSettings(suffix="_normalized"), show_prefix=True)
-    _preset_io(s, es)
+    _preset_io(s, cs, es)
     if ids:
         if st.button(f"Process all ({len(ids)})", type="primary", key="nm_run",
                      help=H["process_all"]):
-            _process(store, s, ids)
+            _process(store, s, cs, ids)
             st.rerun()
-    _results_section(store, s, es)
+    _results_section(store, s, cs, es)
