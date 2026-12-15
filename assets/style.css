@@ -1,7 +1,15 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
-html, body, [class*="st-"], .stMarkdown, button, input, textarea, select {
+/* Text font only: never a blanket selector, or Streamlit's icon spans lose their icon
+   font and show their ligature names ("upload", "arrow_down", ...) as overlapping text. */
+.stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button,
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp td, .stApp th, .stMarkdown {
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+/* Streamlit renders every Material icon as <span translate="no" aria-hidden="true">. */
+.stApp span[translate="no"][aria-hidden="true"],
+[data-testid="stIconMaterial"] {
+  font-family: 'Material Symbols Rounded' !important;
 }
 
 /* Page width and rhythm */

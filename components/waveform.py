@@ -38,10 +38,17 @@ def waveform_figure(
                                  fillcolor=color, opacity=0.55, name=label, hoverinfo="skip"))
     for a, b, color in regions or []:
         fig.add_vrect(x0=a, x1=b, fillcolor=color, opacity=0.10, line_width=0)
-    for t, label, color in markers or []:
-        fig.add_vline(x=t, line=dict(color=color, width=1.5, dash="dot"),
-                      annotation_text=label, annotation_position="top",
-                      annotation_font=dict(size=11, color=color))
+    # Labels go on separate rows (never on top of each other, even for close markers) and
+    # on whichever side of their line has room, so they are not clipped at the edges.
+    t_max = max((m.shape[0] / s for _, m, s, _ in tracks), default=1.0) or 1.0
+    for i, (t, label, color) in enumerate(markers or []):
+        fig.add_vline(x=t, line=dict(color=color, width=1.5, dash="dot"))
+        right_side = t < 0.5 * t_max
+        fig.add_annotation(x=t, xref="x", y=1.0 - 0.16 * i, yref="paper", text=label,
+                           showarrow=False, xanchor="left" if right_side else "right",
+                           xshift=4 if right_side else -4, yanchor="top",
+                           font=dict(size=11, color=color),
+                           bgcolor="rgba(255,255,255,0.85)")
     fig.update_layout(
         height=height, margin=dict(l=8, r=8, t=24, b=8),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
