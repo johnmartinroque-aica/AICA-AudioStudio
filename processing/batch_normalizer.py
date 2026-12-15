@@ -80,6 +80,10 @@ def process(audio: AudioData, s: NormalizerSettings) -> BatchResult:
     )
     if loud.gain_capped:
         warns.append(f"Gain capped at +{s.max_gain_db:.0f} dB to avoid amplifying noise")
+    elif s.loudness_mode == "lufs" and np.isfinite(loud.lufs_after) \
+            and loud.lufs_after < s.target_lufs - 0.5:
+        warns.append(f"Reached {loud.lufs_after:.1f} LUFS (peaks limit loudness; "
+                     f"lower the target or raise the true-peak limit)")
 
     if b.found and s.align_leading and b.thresholds_db:
         # Re-detect on the output with the input's thresholds shifted by the applied gain,

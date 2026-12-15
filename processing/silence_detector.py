@@ -169,9 +169,30 @@ def detect_speech(mono: np.ndarray, sr: int, ds: DetectionSettings | None = None
     ref_high = float(np.percentile(high_db[speech_mask] if speech_mask.any() else high_db, 95))
     thr_full = max(floor_full + margin, ref_full - rel)
     thr_high = max(floor_high + margin, ref_high - rel)
+
+    def local(region_sets) -> tuple[float, float]:
+        """Thresholds from a specific region (background just before / after speech).
+        Noise often differs between the start and end of a take (fade-outs, gates), and
+        the onset must be judged against the noise that actually surrounds it."""
+        for sel, min_frames in region_sets:
+            ok = sel & (full_db > -110.0)
+            if ok.sum() >= min_frames:
+                return (max(float(np.percentile(full_db[ok], 90)) + margin, ref_full - rel),
+                        max(float(np.percentile(high_db[ok], 90)) + margin, ref_high - rel))
+        return thr_full, thr_high
+
+    if segs:
+        v_on, v_off = segs[0][0], segs[-1][1]
+        # Skip the 100-250 ms just before the VAD onset: weak fricatives live there.
+        lead_thr = local([(frame_t < v_on - 0.25, 20), (frame_t < v_on - 0.10, 10)])
+        trail_thr = local([(frame_t > v_off + 0.30, 20), (frame_t > v_off + 0.15, 10)])
+    else:
+        lead_thr = trail_thr = (thr_full, thr_high)
     if fixed_thresholds_db is not None:
-        thr_full, thr_high = fixed_thresholds_db
+        lead_thr = trail_thr = (thr_full, thr_high) = tuple(fixed_thresholds_db)
     active = (full_db > thr_full) | (high_db > thr_high)
+    active_lead = (full_db > lead_thr[0]) | (high_db > lead_thr[1])
+    active_trail = (full_db > trail_thr[0]) | (high_db > trail_thr[1])
 
     if segs:
         vad_on, vad_off = segs[0][0], segs[-1][1]
@@ -192,9 +213,9 @@ def detect_speech(mono: np.ndarray, sr: int, ds: DetectionSettings | None = None
     # If the VAD start lands on an inactive frame, move forward to the first active one (<=60 ms).
     fwd_limit = i_on + int(60 / HOP_MS)
     j = i_on
-    while j < min(fwd_limit, i_off) and not active[j]:
+    while j < min(fwd_limit, i_off) and not active_lead[j]:
         j += 1
-    if active[j]:
+    if active_lead[j]:
         i_on = j
 
     # Walk back while active, tolerating gaps of up to 15 ms (e.g. between /s/ and vowel).
@@ -203,7 +224,7 @@ def detect_speech(mono: np.ndarray, sr: int, ds: DetectionSettings | None = None
     i, gap, onset_i = i_on, 0, i_on
     while i > back_limit:
         i -= 1
-        if active[i]:
+        if active_lead[i]:
             onset_i, gap = i, 0
         else:
             gap += 1
@@ -216,7 +237,7 @@ def detect_speech(mono: np.ndarray, sr: int, ds: DetectionSettings | None = None
     i, gap, offset_i = i_off, 0, i_off
     while i < fwd_limit:
         i += 1
-        if active[i]:
+        if active_trail[i]:
             offset_i, gap = i, 0
         else:
             gap += 1
@@ -229,7 +250,7 @@ def detect_speech(mono: np.ndarray, sr: int, ds: DetectionSettings | None = None
         found=True, onset_s=onset_s, offset_s=max(offset_s, onset_s),
         vad_onset_s=segs[0][0] if segs else None, vad_offset_s=segs[-1][1] if segs else None,
         noise_floor_db=floor_full, method=method, segments=segs,
-        thresholds_db=(thr_full, thr_high),
+        thresholds_db=(float(lead_thr[0]), float(lead_thr[1])),  # used to verify the onset
     )
 
 

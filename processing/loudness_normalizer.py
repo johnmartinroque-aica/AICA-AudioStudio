@@ -140,9 +140,10 @@ def normalize(
         cur = measure_lufs(base, sr)
         if np.isfinite(cur):
             gain = target_lufs - cur
-            # Limiting removes some loudness from peaky files; re-measure and nudge
-            # the gain (max 3 passes) so every file lands on target.
-            for _ in range(3):
+            # Limiting removes some loudness from peaky files (e.g. a sharp /p/ burst);
+            # re-measure and nudge the gain so every file lands on target. The limiter
+            # only acts on the few-ms peaks, so the extra passes are inaudible.
+            for _ in range(8):
                 if gain > max_gain_db:
                     gain, capped = max_gain_db, True
                 y = true_peak_limit(base * db_to_lin(gain), sr, true_peak_ceiling_db)

@@ -133,9 +133,10 @@ purged on start). Audio is never logged.
 
 | Check | Result |
 |---|---|
-| Onset robustness (pink noise at 20 dB SNR plus random 50–1200 ms leading silence, 45 words) | Median error **+5 ms**, mean +11 ms. 7 words were 30–80 ms late and 1 word ("back", voiced /b/) 126 ms late. The default 40–50 ms safety buffer covers most cases. |
+| Onset robustness (pink noise at 20 dB SNR plus random 50–1200 ms leading silence, 45 words) | Median error **+6 ms**, worst case 51 ms late. The default 40–50 ms safety buffer covers almost all cases. |
 | Batch alignment (target 300 ms) | Measured final leading silence **300 ms on all 45 files** |
-| Loudness consistency (target −19 LUFS) | Spread **0.19 LU**, true peak ≤ −1.5 dBTP on every file |
+| Loudness consistency (target −19 LUFS) | Spread **0.13 LU**, true peak ≤ −1.5 dBTP on every file |
+| **Independent check, all 240 sample files** (−16 LUFS, 300 ms) | Loudness measured with **FFmpeg `ebur128`** (not the app's meter): 239/240 within 0.7 LU of target. One very peaky word (`see.wav`) reached −17.2 LUFS and is **flagged in the results**. Speech position located by **cross-correlating output with the original** (no detector involved): **300.0 ms in all 240 files** |
 | Export round-trip | WAV 16/24/32f, FLAC, MP3, OGG and M4A all decode back with the correct rate, channels and duration |
 | Speed and RAM | Models about 260 MB RAM. 60 s stereo 48 kHz is cleaned in about 13 s on a desktop CPU. 10 min uses about 730 MB peak |
 | Noise removal (hiss, fan/hum, keyboard at 5–10 dB SNR) | Background reduced by about 2–19 dB (Light), 8–34 dB (Balanced) and 14–43 dB (Strong). Speech-region SI-SDR on Light stays within about ±3 dB of the input and is often better. Stronger presets trade some speech fidelity for more noise removal. |
